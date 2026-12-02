@@ -7,6 +7,9 @@
     "expected_keywords": [
       "3.1.1",
       "18℃"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -16,6 +19,9 @@
     "source": "民用建筑供暖通风与空气调节通用规范.txt",
     "expected_keywords": [
       "18℃"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -26,6 +32,9 @@
     "expected_keywords": [
       "28℃",
       "60%"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -36,6 +45,9 @@
     "expected_keywords": [
       "26℃",
       "70%"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -46,6 +58,9 @@
     "expected_keywords": [
       "办公室",
       "30"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -56,6 +71,9 @@
     "expected_keywords": [
       "客房",
       "30"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -66,6 +84,9 @@
     "expected_keywords": [
       "3.1.2",
       "住宅"
+    ],
+    "expected_pages": [
+      6
     ]
   },
   {
@@ -76,6 +97,9 @@
     "expected_keywords": [
       "0.5",
       "室外"
+    ],
+    "expected_pages": [
+      10
     ]
   },
   {
@@ -86,6 +110,9 @@
     "expected_keywords": [
       "0.5",
       "换气次数"
+    ],
+    "expected_pages": [
+      10
     ]
   },
   {
@@ -96,6 +123,9 @@
     "expected_keywords": [
       "油烟净化",
       "不燃"
+    ],
+    "expected_pages": [
+      12
     ]
   },
   {
@@ -105,6 +135,9 @@
     "source": "民用建筑供暖通风与空气调节通用规范.txt",
     "expected_keywords": [
       "排气罩"
+    ],
+    "expected_pages": [
+      11
     ]
   },
   {
@@ -115,6 +148,374 @@
     "expected_keywords": [
       "集中供暖",
       "新风系统"
+    ],
+    "expected_pages": [
+      11
+    ]
+  },
+  {
+    "id": 13,
+    "category": "表格读取",
+    "query": "人员密度大于1.0人每平米的教室最小新风量是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "教室",
+      "22"
+    ],
+    "expected_pages": [
+      7
+    ]
+  },
+  {
+    "id": 14,
+    "category": "表格读取",
+    "query": "健身房在人员密度不超过0.4时每人需要多少新风量？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "健身房",
+      "40"
+    ],
+    "expected_pages": [
+      7
+    ]
+  },
+  {
+    "id": 15,
+    "category": "条款查询",
+    "query": "新风进风口能否从建筑物内楼道或吊顶内取风？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "楼道",
+      "吊顶"
+    ],
+    "expected_pages": [
+      7
+    ]
+  },
+  {
+    "id": 16,
+    "category": "条款查询",
+    "query": "可燃气体管道和可燃液体管道可以穿过通风空调机房吗？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "可燃气体管道",
+      "通风、空调机房"
+    ],
+    "expected_pages": [
+      8
+    ]
+  },
+  {
+    "id": 17,
+    "category": "口语改写",
+    "query": "冬天连续低于5度或者8度多少天以上必须装暖气？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "60",
+      "75"
+    ],
+    "expected_pages": [
+      9
+    ]
+  },
+  {
+    "id": 18,
+    "category": "表格数值",
+    "query": "地暖系统供水温度上限和人员经常停留地面表面平均温度上限各是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "60℃",
+      "29"
+    ],
+    "expected_pages": [
+      9
+    ]
+  },
+  {
+    "id": 19,
+    "category": "数值查询",
+    "query": "毛细管网辐射供暖系统的工作压力上限是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "毛细管网",
+      "0.6MPa"
+    ],
+    "expected_pages": [
+      9
+    ]
+  },
+  {
+    "id": 20,
+    "category": "条文编号",
+    "query": "3.2.5 加热电缆布置在与土壤接触的地面时有什么构造要求？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "绝热层",
+      "防潮层"
+    ],
+    "expected_pages": [
+      10
+    ]
+  },
+  {
+    "id": 21,
+    "category": "数值查询",
+    "query": "事故排风的室外排风口与新风进风口最小距离是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "事故排风",
+      "20m"
+    ],
+    "expected_pages": [
+      11
+    ]
+  },
+  {
+    "id": 22,
+    "category": "数值查询",
+    "query": "排除氢气等轻质有害气体和密度大于空气的有害气体时，排风吸风口距顶棚或地板分别不应大于多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "氢气",
+      "0.3m"
+    ],
+    "expected_pages": [
+      12
+    ]
+  },
+  {
+    "id": 23,
+    "category": "条款查询",
+    "query": "哪些情况必须采用直流式全新风空调系统？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "3.4.4",
+      "直流式"
+    ],
+    "expected_pages": [
+      13
+    ]
+  },
+  {
+    "id": 24,
+    "category": "数值查询",
+    "query": "舒适性空调系统空调区与室外或相邻区域的最大压差不能超过多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "10Pa"
+    ],
+    "expected_pages": [
+      13
+    ]
+  },
+  {
+    "id": 25,
+    "category": "条文编号",
+    "query": "3.4.7 对辐射供冷空调系统的防结露有什么规定？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "露点温度",
+      "不结露"
+    ],
+    "expected_pages": [
+      13
+    ]
+  },
+  {
+    "id": 26,
+    "category": "数值查询",
+    "query": "严寒和寒冷地区锅炉或换热器台数最少几台？一台停运时剩余总供热量应不低于多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "70%",
+      "65%"
+    ],
+    "expected_pages": [
+      14
+    ]
+  },
+  {
+    "id": 27,
+    "category": "条款查询",
+    "query": "选用氨作制冷剂时，冷源机房和排风有什么安全规定？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "氨",
+      "防爆型",
+      "明火"
+    ],
+    "expected_pages": [
+      15
+    ]
+  },
+  {
+    "id": 28,
+    "category": "条款查询",
+    "query": "蓄能空调系统的蓄热水池可以和消防水池合用吗？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "蓄热水池",
+      "消防水池"
+    ],
+    "expected_pages": [
+      15
+    ]
+  },
+  {
+    "id": 29,
+    "category": "数值查询",
+    "query": "供暖室外计算温度低于多少度的地区，冬季运行的冷却塔需要采取防冻措施？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "冷却塔",
+      "5℃"
+    ],
+    "expected_pages": [
+      15
+    ]
+  },
+  {
+    "id": 30,
+    "category": "表格读取",
+    "query": "特殊洁净环境5级洁净度下0.5微米粒径的最大浓度限值是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "3520",
+      "0.5μm"
+    ],
+    "expected_pages": [
+      17
+    ]
+  },
+  {
+    "id": 31,
+    "category": "条款查询",
+    "query": "正压洁净室和负压洁净室在开机和关机时送排风机的启停顺序有什么区别？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "正压洁净室",
+      "负压洁净室"
+    ],
+    "expected_pages": [
+      18
+    ]
+  },
+  {
+    "id": 32,
+    "category": "数值查询",
+    "query": "空气洁净度等级严于几级的洁净室禁止使用散热器供暖？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "8 级",
+      "散热器"
+    ],
+    "expected_pages": [
+      18
+    ]
+  },
+  {
+    "id": 33,
+    "category": "数值查询",
+    "query": "氨制冷剂管道焊缝射线照相检验的抽检率和合格等级要求是什么？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "10%",
+      "Ⅲ级"
+    ],
+    "expected_pages": [
+      20
+    ]
+  },
+  {
+    "id": 34,
+    "category": "数值查询",
+    "query": "室内热水供暖管道气水同向和逆向流动时坡度分别是多少？散热器支管坡度呢？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "3‰",
+      "5‰",
+      "1%"
+    ],
+    "expected_pages": [
+      21
+    ]
+  },
+  {
+    "id": 35,
+    "category": "数值查询",
+    "query": "风管穿过防火防爆墙体或楼板时，防护钢套管最小厚度是多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "1.6mm",
+      "防护套管"
+    ],
+    "expected_pages": [
+      23
+    ]
+  },
+  {
+    "id": 36,
+    "category": "条款查询",
+    "query": "供暖通风与空调系统调试的顺序是什么？联合试运转包含哪些内容？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "联合试运",
+      "系统风量"
+    ],
+    "expected_pages": [
+      24
+    ]
+  },
+  {
+    "id": 37,
+    "category": "数值查询",
+    "query": "人员长期停留的空调房间运行期间二氧化碳浓度应小于多少？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "CO2",
+      "0.1%"
+    ],
+    "expected_pages": [
+      26
+    ]
+  },
+  {
+    "id": 38,
+    "category": "口语改写",
+    "query": "日常运维中空调风管和空气处理设备分别要求几年检查一次？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "2 年",
+      "每年"
+    ],
+    "expected_pages": [
+      26
+    ]
+  },
+  {
+    "id": 39,
+    "category": "表格数值",
+    "query": "空气洁净度4级和6级的洁净环境投入使用后最长检测间隔分别是几个月？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "6个月",
+      "12个月"
+    ],
+    "expected_pages": [
+      29
+    ]
+  },
+  {
+    "id": 40,
+    "category": "条文编号",
+    "query": "附录A中空调系统夏季冷负荷在有温控和无温控时怎么计算？",
+    "source": "民用建筑供暖通风与空气调节通用规范.txt",
+    "expected_keywords": [
+      "综合最大值",
+      "累计值"
+    ],
+    "expected_pages": [
+      30
     ]
   }
 ]

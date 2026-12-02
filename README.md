@@ -1,5 +1,7 @@
 # building-code-rag
 
+[![Unit Tests](https://github.com/ky220831/building-code-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/ky220831/building-code-rag/actions/workflows/ci.yml)
+
 面向建筑规范类文本 PDF 的检索增强问答（RAG）后端服务。把 PDF 解析、分块、向量/BM25 混合检索、RRF 融合、CrossEncoder 重排以及 LLM 生成串成了可运行的 FastAPI 接口，返回答案的同时附带出处文件名与页码。
 
 ## 流程概览
@@ -26,24 +28,33 @@ POST /chat
 
 ```text
 building-code-rag/
+├── .github/workflows/
+│   └── ci.yml                # GitHub Actions 离线单元测试 CI
 ├── data/
 │   ├── raw/                  # 放原始 PDF（已加入 .gitignore）
-│   └── processed/            # 放解析文本、chunks.jsonl、embeddings.npz
+│   └── processed/            # 放解析文本、chunks.jsonl、embeddings.npz、chroma_db
+├── docs/
+│   ├── eval_retrieval_report.md
+│   └── eval_baseline_10cases.md
+├── eval/
+│   ├── questions.json        # 40 题全规范离线检索评测集
+│   └── eval_retrieval.py     # 检索策略离线对比脚本
 ├── src/
 │   ├── config.py             # 环境变量与检索参数配置
 │   ├── common.py             # chunks 读取与 chunk_id 回填
 │   ├── pdf_parser.py         # PyMuPDF 文本提取（按页）
-│   ├── text_splitter.py      # 滑动窗口分块并保留起止页码
-│   ├── embed_chunks.py       # 批量生成向量并保存为 npz
-│   ├── vector_retriever.py   # BaseVectorRetriever 接口与 NumPy 实现
+│   ├── text_splitter.py      # 滑动窗口分块、目录页跳过并保留起止页码
+│   ├── embed_chunks.py       # 批量生成向量并写入 npz 或 Chroma
+│   ├── vector_retriever.py   # BaseVectorRetriever 接口、NumPy 与 Chroma 实现
 │   ├── bm25_retriever.py     # jieba 分词 + BM25 召回
 │   ├── rrf_fusion.py         # Reciprocal Rank Fusion 融合
 │   ├── reranker.py           # CrossEncoder 重排
 │   ├── hybrid_search.py      # 混合检索入口
-│   ├── generation.py         # Prompt 构造与 LLM 调用
-│   ├── rag_pipeline.py       # 检索与生成编排、来源去重整理
-│   └── api.py                # FastAPI 路由与生命周期管理
-├── tests/                    # 单元测试（不依赖外部模型和 API）
+│   ├── generation.py         # Prompt 构造与 LLM 同步/流式调用
+│   ├── rag_pipeline.py       # 检索与生成编排、引用过滤与耗时日志
+│   └── api.py                # FastAPI 路由、SSE 流式接口与 X-API-Key 鉴权
+├── tests/                    # 49 条离线单元测试（不依赖外部模型和 API）
+├── Dockerfile
 ├── .env.example
 └── requirements.txt
 ```
@@ -126,7 +137,7 @@ uvicorn src.api:app --host 127.0.0.1 --port 8000 --reload
 
 ## 运行测试
 
-单元测试使用 mock 数据，无需下载模型或配置 API Key：
+单元测试使用 mock 数据与临时样本，覆盖 PDF 解析、分块、BM25、NumPy/Chroma 向量检索、RRF、Reranker、HybridSearch、Pipeline、Generation、Eval 指标与 FastAPI 接口/鉴权（共 **49** 条，无需下载模型或配置 API Key）：
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -134,20 +145,20 @@ python -m unittest discover -s tests -v
 
 ## 离线检索评测与实测结果
 
-在真实规范《民用建筑供暖通风与空气调节通用规范》12 题离线对照评测集（Chroma 后端 + `source` 元数据过滤，CPU 环境）上的实测结果（完整报告见 `docs/eval_retrieval_report.md`）：
+在真实规范《民用建筑供暖通风与空气调节通用规范》**40 题**全章节离线对照评测集（覆盖第 1~5 章、附录 A、多张表格及口语改写难例；Chroma 后端 + `source` 元数据过滤，CPU 环境）上的实测结果（完整报告见 `docs/eval_retrieval_report.md`）：
 
 | 检索策略 | 评测题数 | Hit@1 | Hit@5 | MRR@5 | 平均耗时 (ms) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Vector Only (chroma) | 12 | 41.7% | 75.0% | 0.542 | 23.0 |
-| BM25 Only | 12 | 91.7% | 100.0% | 0.958 | 0.4 |
-| Hybrid (Vector+BM25+RRF, 无重排) | 12 | 33.3% | 100.0% | 0.586 | 23.5 |
-| Hybrid + Rerank (FUSED_TOP_K=10) | 12 | 100.0% | 100.0% | 1.000 | 8822.2 |
-| Hybrid + Rerank (FUSED_TOP_K=20) | 12 | 100.0% | 100.0% | 1.000 | 17775.6 |
+| Vector Only (chroma) | 40 | 45.0% | 75.0% | 0.557 | 85.6 |
+| BM25 Only | 40 | 92.5% | 100.0% | 0.951 | 1.4 |
+| Hybrid (Vector+BM25+RRF, 无重排) | 40 | 57.5% | 95.0% | 0.740 | 114.1 |
+| Hybrid + Rerank (FUSED_TOP_K=10) | 40 | 95.0% | 100.0% | 0.971 | 11213.1 |
+| Hybrid + Rerank (FUSED_TOP_K=20) | 40 | 95.0% | 97.5% | 0.958 | 24081.0 |
 
 主要结论：
-- 纯向量对规范条文编号与术语敏感度不足（Hit@1 41.7%）；混合召回 + RRF 将 Hit@5 提升至 100%，再叠加 CrossEncoder 重排将 Hit@1 / MRR@5 均拉升至满分。
-- 将送入重排的候选数 `FUSED_TOP_K` 由 20 调优至 10，精度无损且 CPU 平均耗时下降 **50.4%**（17.8s → 8.8s）。
-- 10 题端到端问答基线实测 10/10 准确、0 幻觉（明细见 `docs/eval_baseline_10cases.md`），流式首字延迟（TTFT）热启动约 0.8s。
+- 纯向量对规范条文编号与术语敏感度不足（Hit@1 45.0%、Hit@5 75.0%）；`Hybrid + Rerank (FUSED_TOP_K=10)` 在全量 40 题上达到 **Hit@1 95.0% / Hit@5 100.0% / MRR@5 0.971**，综合指标优于单路检索与未重排 RRF。
+- 将送入重排的候选数 `FUSED_TOP_K` 由 20 调优至 10，不仅 CPU 平均耗时下降 **53.4%**（24.1s → 11.2s），同时减少低相关候选对重排的干扰（Hit@5 由 97.5% 提升至 100.0%）。
+- **20 题端到端问答实测**（含原 10 题优化前后对比 + 10 题全章节与越界拒答测试，明细见 `docs/eval_baseline_10cases.md`）：**0/20 幻觉**、**19/20 准确回答或正确拒答**（另定位 1 例跨页表格表头断行 Bad Case，模型保守拒答未猜测）；目录页跳过与引用裁剪使事实题返回页码收敛至单一精确页码；`POST /chat/stream` 实测 LLM 首字延迟（TTFT）平均 **397.5 ms**（约 0.4s），`X-API-Key` 鉴权（401/200）验证通过。
 
 运行评测命令（不消耗 LLM API Token）：
 

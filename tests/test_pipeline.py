@@ -7,9 +7,11 @@ class FakeSearch:
     def __init__(self, results):
         self.results = results
         self.calls = 0
+        self.last_source_filter = None
 
-    def search(self, query):
+    def search(self, query, source_filter=None):
         self.calls += 1
+        self.last_source_filter = source_filter
         return self.results
 
 
@@ -98,6 +100,35 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("retrieval_ms", events[3]["data"])
         self.assertIn("ttft_ms", events[3]["data"])
         self.assertIn("total_ms", events[3]["data"])
+
+    def test_out_of_range_citation_falls_back_to_all_chunks(self):
+        searcher = FakeSearch([
+            {"chunk_id": 1, "source": "a.txt", "start_page": 4, "text": "条文A"},
+            {"chunk_id": 2, "source": "a.txt", "start_page": 5, "text": "条文B"},
+        ])
+
+        class _OutOfRangeCiteGenerator:
+            def generate(self, query, chunks):
+                return "测试回答 [资料99]"
+
+        result = RAGPipeline(searcher, _OutOfRangeCiteGenerator()).run("问题", source_filter=" a.txt ")
+        self.assertEqual(searcher.last_source_filter, "a.txt")
+        self.assertEqual(
+            result["sources"],
+            [{"source": "a.txt", "page": 4}, {"source": "a.txt", "page": 5}],
+        )
+
+    def test_run_stream_empty_results_and_sync_fallback(self):
+        empty_events = list(RAGPipeline(FakeSearch([]), FakeGenerator()).run_stream("无命中问题"))
+        self.assertEqual([e["event"] for e in empty_events], ["delta", "sources", "done"])
+        self.assertEqual(empty_events[0]["data"]["text"], "未找到相关内容。")
+        self.assertEqual(empty_events[1]["data"]["sources"], [])
+        self.assertEqual(empty_events[2]["data"]["ttft_ms"], 0.0)
+
+        searcher = FakeSearch([{"chunk_id": 1, "source": "a.txt", "start_page": 6, "text": "条文"}])
+        events = list(RAGPipeline(searcher, FakeGenerator()).run_stream("有命中问题"))
+        self.assertEqual([e["event"] for e in events], ["delta", "sources", "done"])
+        self.assertEqual(events[1]["data"]["sources"], [{"source": "a.txt", "page": 6}])
 
 
 if __name__ == "__main__":

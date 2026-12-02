@@ -52,6 +52,41 @@ class GenerationTests(unittest.TestCase):
                 [{"source": "x.pdf", "start_page": 2, "end_page": 2, "text": "资料"}],
             )
 
+    def test_build_prompt_skips_blank_chunks_and_rejects_all_blank(self):
+        prompt = GenerationService.build_prompt(
+            "问题？",
+            [
+                {"source": "x.pdf", "start_page": 1, "end_page": 1, "text": "   "},
+                {"source": "x.pdf", "start_page": 2, "end_page": 2, "text": "有效条文"},
+            ],
+        )
+        self.assertIn("有效条文", prompt)
+        with self.assertRaises(ValueError):
+            GenerationService.build_prompt(
+                "问题？",
+                [{"source": "x.pdf", "start_page": 1, "end_page": 1, "text": "   "}],
+            )
+
+    def test_generate_stream_yields_tokens_and_rejects_empty_stream(self):
+        class _StreamClient:
+            def __init__(self, pieces):
+                self.pieces = pieces
+                self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+            def create(self, **kwargs):
+                return [
+                    SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=p))])
+                    for p in self.pieces
+                ]
+
+        chunks = [{"source": "x.pdf", "start_page": 2, "end_page": 2, "text": "资料"}]
+        service = GenerationService(client=_StreamClient(["第一段", "", None, "第二段"]))
+        self.assertEqual(list(service.generate_stream("问题？", chunks)), ["第一段", "第二段"])
+
+        empty_service = GenerationService(client=_StreamClient(["", None]))
+        with self.assertRaises(RuntimeError):
+            list(empty_service.generate_stream("问题？", chunks))
+
 
 if __name__ == "__main__":
     unittest.main()
