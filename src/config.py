@@ -30,6 +30,8 @@ class Settings:
     llm_model: str = os.getenv("LLM_MODEL", "deepseek-chat")
     llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "30"))
     llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.2"))
+    mysql_dsn: str = os.getenv("MYSQL_DSN", "").strip()
+    mysql_echo: bool = os.getenv("MYSQL_ECHO", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
 settings = Settings()

@@ -28,10 +28,21 @@ class HybridSearch:
         vector_backend: str | None = None,
         chroma_persist_dir: Path | None = None,
         chroma_collection: str | None = None,
+        chunks: list[dict[str, Any]] | None = None,
     ):
         self.chunks_path = chunks_path or settings.chunks_path
         self.embeddings_path = embeddings_path or settings.embeddings_path
-        self.chunks = load_chunks(self.chunks_path)
+        if chunks is not None:
+            self.chunks = chunks
+        elif self.chunks_path.exists():
+            self.chunks = load_chunks(self.chunks_path)
+        elif settings.mysql_dsn:
+            from src.db import create_db_manager
+
+            db_manager = create_db_manager()
+            self.chunks = db_manager.load_chunks() if db_manager is not None else []
+        else:
+            self.chunks = load_chunks(self.chunks_path)
         self.chunk_map = build_chunk_map(self.chunks)
         if not self.chunk_map:
             raise ValueError("Chunk 文件中没有记录")

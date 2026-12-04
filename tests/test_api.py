@@ -35,7 +35,7 @@ class FakeGenerator:
 class ApiTests(unittest.TestCase):
     def setUp(self):
         pipeline = RAGPipeline(FakeSearch(), FakeGenerator())
-        self.client = TestClient(create_app(pipeline=pipeline))
+        self.client = TestClient(create_app(pipeline=pipeline, enable_db=False))
         self.client.__enter__()
 
     def tearDown(self):
@@ -77,7 +77,9 @@ class ApiTests(unittest.TestCase):
 class ApiAuthTests(unittest.TestCase):
     def setUp(self):
         pipeline = RAGPipeline(FakeSearch(), FakeGenerator())
-        self.client = TestClient(create_app(pipeline=pipeline, api_auth_token="secret-token"))
+        self.client = TestClient(
+            create_app(pipeline=pipeline, api_auth_token="secret-token", enable_db=False)
+        )
         self.client.__enter__()
 
     def tearDown(self):
@@ -119,7 +121,7 @@ class ApiErrorAndFilterTests(unittest.TestCase):
     def test_chat_passes_source_filter_and_handles_errors(self):
         searcher = FakeSearch()
         pipeline = RAGPipeline(searcher, FakeGenerator())
-        app = create_app(pipeline=pipeline)
+        app = create_app(pipeline=pipeline, enable_db=False)
         with TestClient(app) as client:
             res = client.post("/chat", json={"query": "问题？", "source": "code.pdf"})
             self.assertEqual(res.status_code, 200)
@@ -140,7 +142,7 @@ class ApiErrorAndFilterTests(unittest.TestCase):
                 raise RuntimeError("stream boom")
                 yield  # pragma: no cover
 
-        app = create_app(pipeline=_BrokenPipeline())
+        app = create_app(pipeline=_BrokenPipeline(), enable_db=False)
         with TestClient(app) as client:
             res = client.post("/chat", json={"query": "问题？"})
             self.assertEqual(res.status_code, 502)

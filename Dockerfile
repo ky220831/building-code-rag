@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src ./src
 COPY eval ./eval
+COPY sql ./sql
 COPY .env.example ./.env.example
 
 RUN mkdir -p data/raw data/processed

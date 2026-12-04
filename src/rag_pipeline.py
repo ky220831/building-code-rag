@@ -111,7 +111,10 @@ class RAGPipeline:
             raise RuntimeError("检索模块必须返回 list")
         return self._filter_results(retrieved_results)
 
-    def run(self, query: str, source_filter: str | None = None) -> dict[str, Any]:
+    def run_with_metrics(
+        self, query: str, source_filter: str | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """执行同步问答并返回回答结果与性能指标（供日志落库使用）。"""
         if not isinstance(query, str) or not query.strip():
             raise ValueError("query 不能为空")
         normalized_query = query.strip()
@@ -127,7 +130,14 @@ class RAGPipeline:
                 retrieval_ms,
                 retrieval_ms,
             )
-            return {"answer": "未找到相关内容。", "sources": []}
+            result = {"answer": "未找到相关内容。", "sources": []}
+            metrics = {
+                "hit_count": 0,
+                "retrieval_ms": round(retrieval_ms, 1),
+                "ttft_ms": 0.0,
+                "total_ms": round(retrieval_ms, 1),
+            }
+            return result, metrics
 
         t_gen = time.perf_counter()
         answer = self.generator.generate(normalized_query, valid_chunks)
@@ -148,7 +158,18 @@ class RAGPipeline:
             generation_ms,
             total_ms,
         )
-        return {"answer": cleaned_answer, "sources": sources}
+        result = {"answer": cleaned_answer, "sources": sources}
+        metrics = {
+            "hit_count": len(valid_chunks),
+            "retrieval_ms": round(retrieval_ms, 1),
+            "ttft_ms": 0.0,
+            "total_ms": round(total_ms, 1),
+        }
+        return result, metrics
+
+    def run(self, query: str, source_filter: str | None = None) -> dict[str, Any]:
+        result, _ = self.run_with_metrics(query, source_filter=source_filter)
+        return result
 
     def run_stream(
         self, query: str, source_filter: str | None = None
@@ -175,6 +196,7 @@ class RAGPipeline:
             yield {
                 "event": "done",
                 "data": {
+                    "hit_count": 0,
                     "retrieval_ms": round(retrieval_ms, 1),
                     "ttft_ms": 0.0,
                     "total_ms": round(total_ms, 1),
@@ -220,6 +242,7 @@ class RAGPipeline:
         yield {
             "event": "done",
             "data": {
+                "hit_count": len(valid_chunks),
                 "retrieval_ms": round(retrieval_ms, 1),
                 "ttft_ms": round(final_ttft, 1),
                 "total_ms": round(total_ms, 1),

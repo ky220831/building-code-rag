@@ -200,4 +200,36 @@ python -m src.hybrid_search "防火分区的设置要求" --backend chroma --sou
   - [x] 新增 `POST /chat/stream` SSE 流式输出、分段耗时日志（`retrieval_ms` / `ttft_ms` / `total_ms`）、按 `[资料N]` 过滤引用来源及目录页自动跳过
   - [x] 新增离线检索评测脚本 `eval/eval_retrieval.py`（自动对比 Vector / BM25 / Hybrid / Rerank Top-10 & Top-20 的 Hit@1、Hit@5、MRR@5 与平均耗时）
   - [x] 补充 `Dockerfile` / `.dockerignore` 与可选 `X-API-Key` 接口鉴权（`API_AUTH_TOKEN`）
+  - [x] 接入 MySQL（SQLAlchemy + PyMySQL）实现文档元数据（`documents`）、切片（`document_chunks`）与问答耗时/反馈日志（`qa_logs`）持久化，并新增 `/documents/meta`、`/history`、`/history/{id}/feedback`、`/history/stats` 接口
   - [ ] 扫描件 PDF 的 OCR 预处理
+
+## MySQL 持久化说明
+
+本版本采用 **向量库（Chroma/NPZ）+ 关系型数据库（MySQL）分工存储**：向量检索与内存 BM25 负责毫秒级召回，MySQL 负责规范文档元数据、切片与问答记录持久化。
+
+### 1. 初始化数据库
+
+建表 DDL 位于 `sql/schema.sql`，可手动执行或由应用启动时自动 `create_all` 创建：
+
+- `documents`：规范文件名（唯一索引）、总页数、切片数量、向量后端、入库状态
+- `document_chunks`：与向量库通过 `source_name + chunk_id` 关联的切片正文与页码
+- `qa_logs`：用户问题、规范过滤条件、回答、引用出处 JSON、命中切片数、`retrieval_ms` / `ttft_ms` / `total_ms` 耗时、用户反馈（`1` 点赞 / `-1` 点踩）
+
+在 `.env` 中配置 `MYSQL_DSN`（留空则自动退化为无数据库模式）：
+
+```dotenv
+MYSQL_DSN=mysql+pymysql://root:123456@127.0.0.1:3306/building_code_rag?charset=utf8mb4
+```
+
+也可以直接使用 Docker Compose 一键启动 MySQL 8.0 与 FastAPI：
+
+```powershell
+docker compose up -d --build
+```
+
+### 2. 新增接口
+
+- `GET /documents/meta`：查询 MySQL 中已入库规范的页数、切片数与更新时间
+- `GET /history?page=1&size=20&source=...&feedback=...`：分页查询历史问答与耗时记录
+- `POST /history/{log_id}/feedback`：提交点赞（`1`）/ 点踩（`-1`）/ 取消（`0`），用于收集 Bad Case
+- `GET /history/stats`：汇总文档数、问答总数、点赞/点踩数与平均检索/总耗时
