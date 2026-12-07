@@ -130,6 +130,22 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual([e["event"] for e in events], ["delta", "sources", "done"])
         self.assertEqual(events[1]["data"]["sources"], [{"source": "a.txt", "page": 6}])
 
+    def test_run_with_metrics_returns_hit_count_and_timings(self):
+        empty_res, empty_metrics = RAGPipeline(FakeSearch([]), FakeGenerator()).run_with_metrics("空查询")
+        self.assertEqual(empty_res["sources"], [])
+        self.assertEqual(empty_metrics["hit_count"], 0)
+        self.assertEqual(empty_metrics["ttft_ms"], 0.0)
+        self.assertGreaterEqual(empty_metrics["retrieval_ms"], 0.0)
+
+        searcher = FakeSearch([
+            {"chunk_id": 1, "source": "a.txt", "start_page": 6, "text": "条文1"},
+            {"chunk_id": 2, "source": "a.txt", "start_page": 7, "text": "条文2"},
+        ])
+        res, metrics = RAGPipeline(searcher, FakeGenerator()).run_with_metrics("有结果")
+        self.assertEqual(res["sources"], [{"source": "a.txt", "page": 6}])
+        self.assertEqual(metrics["hit_count"], 2)
+        self.assertGreaterEqual(metrics["total_ms"], metrics["retrieval_ms"])
+
 
 if __name__ == "__main__":
     unittest.main()

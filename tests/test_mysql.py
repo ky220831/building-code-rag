@@ -4,7 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src.api import create_app
-from src.db import DatabaseManager
+from src.db import DatabaseManager, create_db_manager
 from src.embed_chunks import sync_chunks_to_db
 from src.rag_pipeline import RAGPipeline
 
@@ -123,6 +123,27 @@ class DatabaseManagerTests(unittest.TestCase):
         self.assertEqual(stats["avg_retrieval_ms"], 15.5)
         self.assertEqual(stats["avg_total_ms"], 150.0)
 
+        # Cancel feedback (0) recalculates stats
+        cancelled = self.db.update_feedback(id2, 0)
+        self.assertEqual(cancelled["feedback"], 0)
+        self.assertEqual(self.db.get_stats()["disliked_count"], 0)
+
+    def test_db_validation_and_create_db_manager(self):
+        self.assertIsNone(create_db_manager(dsn=""))
+        created = create_db_manager(dsn="sqlite:///:memory:", echo=False)
+        self.assertIsInstance(created, DatabaseManager)
+
+        with self.assertRaises(ValueError):
+            DatabaseManager("   ")
+        with self.assertRaises(ValueError):
+            self.db.upsert_document(source_name="   ", total_pages=1, chunk_count=1)
+        with self.assertRaises(ValueError):
+            self.db.list_qa_logs(page=0)
+        with self.assertRaises(ValueError):
+            self.db.list_qa_logs(size=101)
+        with self.assertRaises(ValueError):
+            self.db.update_feedback(1, 2)
+
 
 class ApiWithDatabaseTests(unittest.TestCase):
     def setUp(self):
@@ -207,6 +228,27 @@ class ApiWithDatabaseTests(unittest.TestCase):
             )
             ok = client.get("/history", headers={"X-API-Key": "secret"})
             self.assertEqual(ok.status_code, 200)
+
+    def test_db_unavailable_and_health_fallback_behaviors(self):
+        app_no_db = create_app(pipeline=RAGPipeline(FakeSearch(), FakeGenerator()), enable_db=False)
+        with TestClient(app_no_db) as client:
+            self.assertEqual(client.get("/documents/meta").status_code, 503)
+            self.assertEqual(client.get("/history").status_code, 503)
+            self.assertEqual(client.get("/history/stats").status_code, 503)
+            self.assertEqual(client.post("/history/1/feedback", json={"feedback": 1}).status_code, 503)
+
+        # Invalid feedback value returns 422
+        self.assertEqual(self.client.post("/history/1/feedback", json={"feedback": 5}).status_code, 422)
+
+        # /documents falls back to searcher.list_sources() if DB query fails
+        with patch.object(self.db, "list_documents", side_effect=RuntimeError("db read err")):
+            docs = self.client.get("/documents")
+            self.assertEqual(docs.status_code, 200)
+            self.assertEqual(docs.json(), {"documents": ["GB_50016.txt"]})
+
+        # /health returns 503 when DB ping fails
+        with patch.object(self.db, "ping", side_effect=RuntimeError("db ping err")):
+            self.assertEqual(self.client.get("/health").status_code, 503)
 
 
 if __name__ == "__main__":

@@ -35,26 +35,31 @@ building-code-rag/
 │   └── processed/            # 放解析文本、chunks.jsonl、embeddings.npz、chroma_db
 ├── docs/
 │   ├── eval_retrieval_report.md
-│   └── eval_baseline_10cases.md
+│   ├── eval_baseline_10cases.md
+│   └── eval_v1.1_mysql_report.md
 ├── eval/
 │   ├── questions.json        # 40 题全规范离线检索评测集
 │   └── eval_retrieval.py     # 检索策略离线对比脚本
+├── sql/
+│   └── schema.sql            # MySQL 建表 DDL（documents / document_chunks / qa_logs）
 ├── src/
 │   ├── config.py             # 环境变量与检索参数配置
 │   ├── common.py             # chunks 读取与 chunk_id 回填
 │   ├── pdf_parser.py         # PyMuPDF 文本提取（按页）
 │   ├── text_splitter.py      # 滑动窗口分块、目录页跳过并保留起止页码
-│   ├── embed_chunks.py       # 批量生成向量并写入 npz 或 Chroma
+│   ├── embed_chunks.py       # 批量生成向量并写入 npz / Chroma / MySQL
 │   ├── vector_retriever.py   # BaseVectorRetriever 接口、NumPy 与 Chroma 实现
 │   ├── bm25_retriever.py     # jieba 分词 + BM25 召回
 │   ├── rrf_fusion.py         # Reciprocal Rank Fusion 融合
 │   ├── reranker.py           # CrossEncoder 重排
 │   ├── hybrid_search.py      # 混合检索入口
 │   ├── generation.py         # Prompt 构造与 LLM 同步/流式调用
+│   ├── db.py                 # SQLAlchemy ORM 模型与 MySQL 持久化封装
 │   ├── rag_pipeline.py       # 检索与生成编排、引用过滤与耗时日志
-│   └── api.py                # FastAPI 路由、SSE 流式接口与 X-API-Key 鉴权
-├── tests/                    # 49 条离线单元测试（不依赖外部模型和 API）
+│   └── api.py                # FastAPI 路由、SSE 流式接口、历史反馈与鉴权
+├── tests/                    # 59 条离线单元测试（含 SQLite 内存库测 MySQL 模块）
 ├── Dockerfile
+├── docker-compose.yml
 ├── .env.example
 └── requirements.txt
 ```
@@ -137,7 +142,7 @@ uvicorn src.api:app --host 127.0.0.1 --port 8000 --reload
 
 ## 运行测试
 
-单元测试使用 mock 数据与临时样本，覆盖 PDF 解析、分块、BM25、NumPy/Chroma 向量检索、RRF、Reranker、HybridSearch、Pipeline、Generation、Eval 指标与 FastAPI 接口/鉴权（共 **49** 条，无需下载模型或配置 API Key）：
+单元测试使用 mock 数据、临时样本与 SQLite 内存库，覆盖 PDF 解析、分块、BM25、NumPy/Chroma 向量检索、RRF、Reranker、HybridSearch、Pipeline、Generation、Eval 指标、数据库 ORM/CRUD 与 FastAPI 接口/鉴权（共 **59** 条，无需下载模型或配置 API Key）：
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -233,3 +238,7 @@ docker compose up -d --build
 - `GET /history?page=1&size=20&source=...&feedback=...`：分页查询历史问答与耗时记录
 - `POST /history/{log_id}/feedback`：提交点赞（`1`）/ 点踩（`-1`）/ 取消（`0`），用于收集 Bad Case
 - `GET /history/stats`：汇总文档数、问答总数、点赞/点踩数与平均检索/总耗时
+
+### 3. v1.1 全链路实测（SQLAlchemy + Chroma + DeepSeek）
+
+在 `SQLite（模拟 SQLAlchemy 持久化）+ Chroma + DeepSeek + X-API-Key` 环境下实测了切片入库、`/chat` 与 `/chat/stream` 自动写库、`/history` 分页筛选、`/feedback` 与 `/history/stats`（详见 `docs/eval_v1.1_mysql_report.md`）：29 条非空切片幂等入库，5 题同步/流式问答全部正常返回并记录 `retrieval_ms` / `ttft_ms` / `total_ms`，反馈筛选与统计结果一致，未鉴权请求均正确拦截返回 `401`。
