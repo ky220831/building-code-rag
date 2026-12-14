@@ -135,7 +135,7 @@ class ApiWithDatabaseTests(unittest.TestCase):
             vector_backend="chroma",
         )
         pipeline = RAGPipeline(FakeSearch(), FakeGenerator())
-        self.app = create_app(pipeline=pipeline, db_manager=self.db)
+        self.app = create_app(pipeline=pipeline, api_auth_token="", db_manager=self.db)
         self.client = TestClient(self.app)
         self.client.__enter__()
 

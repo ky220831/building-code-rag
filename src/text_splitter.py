@@ -64,6 +64,7 @@ def split_by_paragraphs(
     chunk_size: int = 800,
     chunk_overlap: int = 100,
     skip_toc: bool = True,
+    start_chunk_id: int = 0,
 ) -> list[dict]:
     if chunk_size <= 0:
         raise ValueError("chunk_size 必须大于 0")
@@ -71,7 +72,7 @@ def split_by_paragraphs(
         raise ValueError("chunk_overlap 必须满足 0 <= overlap < chunk_size")
 
     chunks: list[dict] = []
-    chunk_id = 0
+    chunk_id = int(start_chunk_id)
     slide_step = chunk_size - chunk_overlap
 
     def append_chunk(text: str, start_page: int, end_page: int) -> None:

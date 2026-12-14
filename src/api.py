@@ -3,15 +3,26 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Any, Callable, Iterator
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Security
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 
+from src.agent import BuildingCodeAgent
 from src.config import settings
 from src.db import DatabaseManager, create_db_manager
+from src.dify_adapter import (
+    DifyRetrievalRequest,
+    DifyRetrievalResponse,
+    execute_dify_retrieval,
+    parse_knowledge_acl,
+)
 from src.rag_pipeline import RAGPipeline, build_pipeline
 
 logger = logging.getLogger(__name__)
@@ -44,18 +55,52 @@ class FeedbackRequest(BaseModel):
     feedback: int = Field(ge=-1, le=1, description="用户反馈：1=点赞，-1=点踩，0=取消")
 
 
+class HistoryMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$", description="对话角色")
+    content: str = Field(min_length=1, description="历史消息文本")
+
+
+class AgentChatRequest(BaseModel):
+    query: str = Field(min_length=1, description="最新用户问题")
+    history: list[HistoryMessage] = Field(default_factory=list, description="可选：多轮对话历史")
+    source: str | None = Field(default=None, description="可选：限定检索的规范文件名")
+
+    @field_validator("query")
+    @classmethod
+    def validate_agent_query(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("query 不能为空或只包含空格")
+        return cleaned
+
+
+class AgentChatResponse(BaseModel):
+    answer: str
+    sources: list[SourceItem]
+    tools_used: list[str]
+    rewritten_query: str
+
+
+_api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
 def _format_sse(event: str, data: dict[str, Any]) -> str:
     payload = json.dumps(data, ensure_ascii=False)
     return f"event: {event}\ndata: {payload}\n\n"
 
 
 def _verify_api_key(request: Request, expected_token: str) -> None:
-    """当配置了 API_AUTH_TOKEN 时，校验请求头 X-API-Key。"""
+    """当配置了 API_AUTH_TOKEN 时，兼容校验 X-API-Key 或 Authorization: Bearer <token>（Dify 标准）。"""
     if not expected_token:
         return
     provided = request.headers.get("X-API-Key", "").strip()
+    if not provided:
+        auth_header = request.headers.get("Authorization", "").strip()
+        if auth_header.lower().startswith("bearer "):
+            provided = auth_header[7:].strip()
     if not provided or not hmac.compare_digest(provided, expected_token):
-        raise HTTPException(status_code=401, detail="无效或缺少 X-API-Key")
+        raise HTTPException(status_code=401, detail="无效或缺少 X-API-Key / Bearer Token")
 
 
 def _save_qa_log_safe(
@@ -99,9 +144,16 @@ def create_app(
     api_auth_token: str | None = None,
     db_manager: DatabaseManager | None = None,
     enable_db: bool = True,
+    agent: BuildingCodeAgent | None = None,
+    knowledge_acl: dict[str, list[str] | str] | None = None,
 ) -> FastAPI:
     required_token = (
         settings.api_auth_token if api_auth_token is None else api_auth_token.strip()
+    )
+    resolved_acl = (
+        parse_knowledge_acl(settings.knowledge_acl_json)
+        if knowledge_acl is None
+        else knowledge_acl
     )
 
     @asynccontextmanager
@@ -125,9 +177,28 @@ def create_app(
                 logger.exception("数据库初始化失败")
                 raise
         app.state.db_manager = active_db
+        app.state.agent = agent or BuildingCodeAgent(
+            pipeline=app.state.rag_pipeline,
+            db_manager=active_db,
+        )
+        app.state.knowledge_acl = resolved_acl
         yield
 
-    app = FastAPI(title="Building Code RAG API", version="1.3.0", lifespan=lifespan)
+    app = FastAPI(title="Building Code RAG + Dify Agent API", version="1.4.0", lifespan=lifespan)
+
+    def auth_dependency(
+        request: Request,
+        _api_key: str | None = Security(_api_key_scheme),
+        _bearer: HTTPAuthorizationCredentials | None = Security(_bearer_scheme),
+    ) -> None:
+        _verify_api_key(request, required_token)
+
+    protected = [Depends(auth_dependency)]
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        logger.warning("422 ValidationError path=%s errors=%s body=%s", request.url.path, exc.errors(), exc.body)
+        return await request_validation_exception_handler(request, exc)
 
     @app.get("/health")
     def health(request: Request) -> dict[str, str]:
@@ -143,9 +214,8 @@ def create_app(
             return {"status": "ok", "database": "ok"}
         return {"status": "ok"}
 
-    @app.get("/documents")
+    @app.get("/documents", dependencies=protected)
     def documents(request: Request) -> dict[str, list[str]]:
-        _verify_api_key(request, required_token)
         rag_pipeline = getattr(request.app.state, "rag_pipeline", None)
         if rag_pipeline is None:
             raise HTTPException(status_code=503, detail="RAG Pipeline 尚未就绪")
@@ -164,19 +234,17 @@ def create_app(
             return {"documents": []}
         return {"documents": searcher.list_sources()}
 
-    @app.get("/documents/meta")
+    @app.get("/documents/meta", dependencies=protected)
     def documents_meta(request: Request) -> dict[str, list[dict[str, Any]]]:
-        _verify_api_key(request, required_token)
         active_db = _require_db(request)
         return {"documents": active_db.list_documents()}
 
-    @app.post("/chat", response_model=ChatResponse)
+    @app.post("/chat", response_model=ChatResponse, dependencies=protected)
     def chat(
         body: ChatRequest,
         request: Request,
         background_tasks: BackgroundTasks,
     ) -> ChatResponse:
-        _verify_api_key(request, required_token)
         rag_pipeline = getattr(request.app.state, "rag_pipeline", None)
         if rag_pipeline is None:
             raise HTTPException(status_code=503, detail="RAG Pipeline 尚未就绪")
@@ -222,9 +290,8 @@ def create_app(
             logger.exception("Chat 接口发生未预期异常")
             raise HTTPException(status_code=500, detail="服务器内部错误") from exc
 
-    @app.post("/chat/stream")
+    @app.post("/chat/stream", dependencies=protected)
     def chat_stream(body: ChatRequest, request: Request) -> StreamingResponse:
-        _verify_api_key(request, required_token)
         rag_pipeline = getattr(request.app.state, "rag_pipeline", None)
         if rag_pipeline is None:
             raise HTTPException(status_code=503, detail="RAG Pipeline 尚未就绪")
@@ -285,7 +352,7 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    @app.get("/history")
+    @app.get("/history", dependencies=protected)
     def history(
         request: Request,
         page: int = Query(default=1, ge=1, description="页码（从 1 开始）"),
@@ -293,7 +360,6 @@ def create_app(
         source: str | None = Query(default=None, description="可选：按规范文件名过滤"),
         feedback: int | None = Query(default=None, ge=-1, le=1, description="可选：按反馈状态过滤"),
     ) -> dict[str, Any]:
-        _verify_api_key(request, required_token)
         active_db = _require_db(request)
         return active_db.list_qa_logs(
             page=page,
@@ -302,24 +368,97 @@ def create_app(
             feedback=feedback,
         )
 
-    @app.post("/history/{log_id}/feedback")
+    @app.post("/history/{log_id}/feedback", dependencies=protected)
     def submit_feedback(
         log_id: int,
         body: FeedbackRequest,
         request: Request,
     ) -> dict[str, Any]:
-        _verify_api_key(request, required_token)
         active_db = _require_db(request)
         updated = active_db.update_feedback(log_id=log_id, feedback=body.feedback)
         if updated is None:
             raise HTTPException(status_code=404, detail=f"问答记录 id={log_id} 不存在")
         return updated
 
-    @app.get("/history/stats")
+    @app.get("/history/stats", dependencies=protected)
     def history_stats(request: Request) -> dict[str, Any]:
-        _verify_api_key(request, required_token)
         active_db = _require_db(request)
         return active_db.get_stats()
+
+    def _handle_dify_retrieval(
+        body: DifyRetrievalRequest, request: Request
+    ) -> DifyRetrievalResponse:
+        rag_pipeline = getattr(request.app.state, "rag_pipeline", None)
+        if rag_pipeline is None:
+            raise HTTPException(status_code=503, detail="RAG Pipeline 尚未就绪")
+        searcher = getattr(rag_pipeline, "searcher", None)
+        if searcher is None:
+            raise HTTPException(status_code=503, detail="检索模块尚未就绪")
+
+        acl_map = getattr(request.app.state, "knowledge_acl", {}) or {}
+        try:
+            return execute_dify_retrieval(body, searcher, acl_map=acl_map)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/dify/retrieval", response_model=DifyRetrievalResponse, dependencies=protected)
+    def dify_retrieval(
+        body: DifyRetrievalRequest, request: Request
+    ) -> DifyRetrievalResponse:
+        """Dify 外部知识库标准接口（在 Dify 配置 Base URL 为 http://host:8000/dify）。"""
+        return _handle_dify_retrieval(body, request)
+
+    @app.post("/retrieval", response_model=DifyRetrievalResponse, dependencies=protected)
+    def dify_retrieval_root(
+        body: DifyRetrievalRequest, request: Request
+    ) -> DifyRetrievalResponse:
+        """Dify 外部知识库根路径别名（兼容直接填 http://host:8000 的配置）。"""
+        return _handle_dify_retrieval(body, request)
+
+    @app.post("/agent/chat", response_model=AgentChatResponse, dependencies=protected)
+    def agent_chat(
+        body: AgentChatRequest,
+        request: Request,
+        background_tasks: BackgroundTasks,
+    ) -> AgentChatResponse:
+        """多轮上下文改写 + Function Calling 工具调用 Agent 接口，并异步写入 qa_logs。"""
+        rag_pipeline = getattr(request.app.state, "rag_pipeline", None)
+        active_agent = getattr(request.app.state, "agent", None)
+        if rag_pipeline is None or active_agent is None:
+            raise HTTPException(status_code=503, detail="Agent 服务尚未就绪")
+
+        t0 = time.perf_counter()
+        try:
+            history_dicts = [{"role": m.role, "content": m.content} for m in body.history]
+            result = active_agent.run(
+                query=body.query,
+                history=history_dicts,
+                source_filter=body.source,
+            )
+            total_ms = (time.perf_counter() - t0) * 1000.0
+
+            active_db = getattr(request.app.state, "db_manager", None)
+            if active_db is not None:
+                background_tasks.add_task(
+                    _save_qa_log_safe,
+                    active_db,
+                    query=body.query,
+                    answer=result["answer"],
+                    sources=result["sources"],
+                    source_filter=body.source,
+                    hit_count=len(result["sources"]),
+                    retrieval_ms=0.0,
+                    ttft_ms=0.0,
+                    total_ms=round(total_ms, 1),
+                )
+            return AgentChatResponse(**result)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            logger.exception("Agent 处理失败")
+            raise HTTPException(status_code=502, detail="Agent 推理或工具调用异常") from exc
 
     return app
 

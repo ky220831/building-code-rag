@@ -32,6 +32,7 @@ class Settings:
     llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.2"))
     mysql_dsn: str = os.getenv("MYSQL_DSN", "").strip()
     mysql_echo: bool = os.getenv("MYSQL_ECHO", "false").strip().lower() in {"1", "true", "yes", "on"}
+    knowledge_acl_json: str = os.getenv("KNOWLEDGE_ACL_JSON", "").strip()
 
 
 settings = Settings()

@@ -201,6 +201,7 @@ python -m src.hybrid_search "防火分区的设置要求" --backend chroma --sou
   - [x] 新增离线检索评测脚本 `eval/eval_retrieval.py`（自动对比 Vector / BM25 / Hybrid / Rerank Top-10 & Top-20 的 Hit@1、Hit@5、MRR@5 与平均耗时）
   - [x] 补充 `Dockerfile` / `.dockerignore` 与可选 `X-API-Key` 接口鉴权（`API_AUTH_TOKEN`）
   - [x] 接入 MySQL（SQLAlchemy + PyMySQL）实现文档元数据（`documents`）、切片（`document_chunks`）与问答耗时/反馈日志（`qa_logs`）持久化，并新增 `/documents/meta`、`/history`、`/history/{id}/feedback`、`/history/stats` 接口
+  - [x] 新增 **Dify 外部知识库 API**（`POST /dify/retrieval`、`POST /retrieval`）、知识库 ACL 权限管控（`KNOWLEDGE_ACL_JSON`）、**多轮对话改写 + Function Calling Agent 接口**（`POST /agent/chat`）以及可直接导入的 Dify Chatflow DSL（`dify/building_code_rag_chatflow.yml`）
   - [ ] 扫描件 PDF 的 OCR 预处理
 
 ## MySQL 持久化说明
@@ -233,3 +234,11 @@ docker compose up -d --build
 - `GET /history?page=1&size=20&source=...&feedback=...`：分页查询历史问答与耗时记录
 - `POST /history/{log_id}/feedback`：提交点赞（`1`）/ 点踩（`-1`）/ 取消（`0`），用于收集 Bad Case
 - `GET /history/stats`：汇总文档数、问答总数、点赞/点踩数与平均检索/总耗时
+
+## Dify 外部知识库与 Agent 编排说明（v1.2）
+
+详见 [dify/README.md](dify/README.md)，支持三种联动模式：
+
+1. **Dify 外部知识库接口**：`POST /dify/retrieval`（或 `POST /retrieval`），兼容 Dify 官方 `Authorization: Bearer <token>` 鉴权、`score_threshold` 归一化过滤（`0~1`），并支持通过 `.env` 中的 `KNOWLEDGE_ACL_JSON` 按 `knowledge_id` 管控可检索的规范权限范围（未授权返回 `403`）。
+2. **多轮对话 + Function Calling Agent**：`POST /agent/chat`（[src/agent.py](src/agent.py)），支持结合 `history` 做指代改写，并自动调度 `search_building_code`、`list_documents`、`get_qa_statistics` 工具，结果同步异步落库 `qa_logs`。
+3. **开箱即用 Dify Chatflow DSL**：`dify/building_code_rag_chatflow.yml`（Dify Cloud 0.7.0 实测导出）可直接导入 Dify 工作室，串起「用户输入 -> HTTP 调用 `/dify/retrieval` 混合检索 -> LLM 溯源作答」。
