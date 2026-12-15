@@ -2,26 +2,34 @@
 
 [![Unit Tests](https://github.com/ky220831/building-code-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/ky220831/building-code-rag/actions/workflows/ci.yml)
 
-面向建筑规范类文本 PDF 的检索增强问答（RAG）后端服务。把 PDF 解析、分块、向量/BM25 混合检索、RRF 融合、CrossEncoder 重排以及 LLM 生成串成了可运行的 FastAPI 接口，返回答案的同时附带出处文件名与页码。
+面向建筑与技术标准 PDF 的检索增强问答（RAG）后端服务与智能体底座。把多书 PDF 解析、分块、向量/BM25 混合检索、RRF 融合、CrossEncoder 重排、MySQL 持久化、Function Calling Agent 以及 Dify 外部知识库/工作流串成了可运行的 FastAPI 服务，返回答案的同时附带精确规范来源与页码。
+
+## 在线编排演示（Dify Cloud + 自研混合检索后端）
+
+![Dify Chatflow 实测演示](dify/dify_chatflow_demo.jpg)
+
+> 上图实测：Dify Cloud Chatflow 通过 `HTTP 请求` 节点（`POST /dify/retrieval` + `Bearer` 鉴权 + `knowledge_id` ACL 权限校验）调用本地 4 本国标混合检索服务（`167` 条切片），精确答出 `GB/Z 295.2—2026` 条文要点并标注第 14–15 页来源。
 
 ## 流程概览
 
 离线建库：
 
 ```text
-PDF -> pdf_parser -> TXT -> text_splitter -> chunks.jsonl
-                                               ├─> embed_chunks -> embeddings.npz
-                                               └─> 启动时构建内存 BM25 索引
+多本 PDF (data/raw) -> ingest_all.py (全局递增 chunk_id) -> all_codes.chunks.jsonl
+                                                               ├─> Chroma / NPZ 向量存储
+                                                               ├─> MySQL (documents + document_chunks)
+                                                               └─> 启动时构建内存 BM25 索引
 ```
 
 在线查询：
 
 ```text
-POST /chat
+POST /chat | /chat/stream | /dify/retrieval | /agent/chat
+  -> 鉴权 (X-API-Key / Bearer) & 知识库 ACL 权限校验
   -> HybridSearch (Vector + BM25 -> RRF -> CrossEncoder Rerank)
   -> 过滤无效/空结果（未命中时不调用 LLM）
-  -> GenerationService (组装带编号上下文 -> OpenAI 兼容 Chat API)
-  -> 返回 { answer, sources }
+  -> GenerationService / Agent Tool Calling -> 裁剪 [资料N] 引用来源
+  -> BackgroundTasks 异步写入 MySQL qa_logs（带降级容错，不阻塞返回）
 ```
 
 ## 目录结构
@@ -52,9 +60,16 @@ building-code-rag/
 │   ├── hybrid_search.py      # 混合检索入口
 │   ├── generation.py         # Prompt 构造与 LLM 同步/流式调用
 │   ├── rag_pipeline.py       # 检索与生成编排、引用过滤与耗时日志
-│   └── api.py                # FastAPI 路由、SSE 流式接口与 X-API-Key 鉴权
-├── tests/                    # 49 条离线单元测试（不依赖外部模型和 API）
+│   ├── db.py                 # SQLAlchemy 2.0 ORM（documents/document_chunks/qa_logs）与连接池
+│   ├── dify_adapter.py       # Dify 外部知识库协议适配、Sigmoid 分数归一化与 ACL 权限管控
+│   ├── agent.py              # 多轮问句改写与 OpenAI Function Calling 工具调度
+│   ├── ingest_all.py         # 多本 PDF 一键解析、全局分块、向量与数据库同步
+│   └── api.py                # FastAPI 路由、SSE 流式接口、Swagger 鉴权与异步日志落库
+├── dify/                     # Dify Chatflow DSL (0.7.0)、接入指南与实测截图
+├── sql/                      # MySQL 8.0 建表 DDL (schema.sql)
+├── tests/                    # 62 条离线单元测试（不依赖外部模型、API 和 MySQL）
 ├── Dockerfile
+├── docker-compose.yml        # FastAPI + MySQL 8.0 容器编排
 ├── .env.example
 └── requirements.txt
 ```
@@ -85,7 +100,13 @@ $env:HF_ENDPOINT="https://hf-mirror.com"
 
 ### 3. 构建本地知识库
 
-将带文本层的 PDF 放到 `data/raw/` 下，依次执行：
+支持多本 PDF 一键建库（自动分配全局不重复 `chunk_id` 并同步写入 Chroma 与 MySQL）：
+
+```powershell
+python -m src.ingest_all --raw-dir data/raw --processed-dir data/processed --backend chroma --reset
+```
+
+也可按单本分步执行：
 
 ```powershell
 python -m src.pdf_parser "data/raw/your-code.pdf"
@@ -116,10 +137,13 @@ uvicorn src.api:app --host 127.0.0.1 --port 8000 --reload
 
 ## 接口说明
 
-- `GET /health`：检查 Pipeline 初始化状态
-- `GET /documents`：列出当前加载的知识库文件名
-- `POST /chat`：传入 `{"query": "...", "source": "可选规范名"}`，返回答案与实际被引用的来源页码
+- `GET /health`：检查 Pipeline 与数据库连接状态
+- `GET /documents` / `GET /documents/meta`：列出已入库规范文件名及页数、切片数元数据
+- `POST /chat`：传入 `{"query": "...", "source": "可选规范名"}`，返回答案与实际被引用的来源页码，并异步写入 `qa_logs`
 - `POST /chat/stream`：SSE 流式问答，依次推送 `delta`、`sources`、`done`（含检索耗时与首字延迟 `ttft_ms`）事件
+- `POST /dify/retrieval`（别名 `/retrieval`）：Dify 外部知识库接口（支持 `Bearer` 鉴权与 `KNOWLEDGE_ACL_JSON` 权限管控）
+- `POST /agent/chat`：多轮对话指代改写 + OpenAI Function Calling 工具调度接口
+- `GET /history`、`POST /history/{log_id}/feedback`、`GET /history/stats`：问答历史分页查询、点赞/点踩 Bad Case 回收与指标统计
 
 返回示例：
 
@@ -137,7 +161,7 @@ uvicorn src.api:app --host 127.0.0.1 --port 8000 --reload
 
 ## 运行测试
 
-单元测试使用 mock 数据与临时样本，覆盖 PDF 解析、分块、BM25、NumPy/Chroma 向量检索、RRF、Reranker、HybridSearch、Pipeline、Generation、Eval 指标与 FastAPI 接口/鉴权（共 **49** 条，无需下载模型或配置 API Key）：
+单元测试使用 mock 数据、内存 SQLite 与临时样本，覆盖 PDF 解析、分块、多书建库、BM25、NumPy/Chroma 向量检索、RRF、Reranker、HybridSearch、Pipeline、Generation、MySQL ORM/CRUD、Dify 外部知识库/ACL、多轮 Agent、Eval 指标与 FastAPI 接口/鉴权（共 **62** 条，无需下载模型、配置 API Key 或启动 MySQL）：
 
 ```powershell
 python -m unittest discover -s tests -v
